@@ -15,63 +15,168 @@ let GithubSlugger
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const SKILL_DIR = path.resolve(SCRIPT_DIR, '..')
 
-const USAGE = `Usage:
-  mdread outline <file> [--json] [--max-depth N]
-  mdread section <file> --heading <text-or-slug> [--nth N] [--json]
-  mdread index <file> [--json]
-  mdread anchors <file> [--json]
-  mdread chunks <file> [--target-lines 120] [--include-content] [--json]
+const COMMANDS = {
+  outline: {
+    usage: 'mdread outline <file> [--json] [--max-depth N]',
+    description: 'List headings with section line ranges.',
+    options: new Set(['help', 'json', 'maxDepth']),
+    arguments: [
+      ['<file>', 'Markdown file to inspect.']
+    ],
+    optionHelp: [
+      ['--max-depth N', 'Only include headings with depth N or shallower.'],
+      ['--json', 'Print headings as JSON.'],
+      ['-h, --help', 'Show this command help.']
+    ],
+    examples: [
+      'mdread outline README.md',
+      'mdread outline README.md --max-depth 2',
+      'mdread outline README.md --json'
+    ]
+  },
+  section: {
+    usage: 'mdread section <file> --heading <text-or-slug> [--nth N] [--json]',
+    description: 'Extract a section by heading text or slug.',
+    options: new Set(['help', 'json', 'heading', 'nth']),
+    arguments: [
+      ['<file>', 'Markdown file to inspect.']
+    ],
+    optionHelp: [
+      ['--heading TEXT', 'Required heading text, slug, or #anchor to match.'],
+      ['--nth N', 'Choose the Nth match when headings are duplicated.'],
+      ['--json', 'Print the matched section and content as JSON.'],
+      ['-h, --help', 'Show this command help.']
+    ],
+    examples: [
+      'mdread section README.md --heading "Usage"',
+      'mdread section README.md --heading usage --nth 2',
+      'mdread section README.md --heading "#usage" --json'
+    ]
+  },
+  index: {
+    usage: 'mdread index <file> [--json]',
+    description: 'Inventory Markdown elements with line ranges.',
+    options: new Set(['help', 'json']),
+    arguments: [
+      ['<file>', 'Markdown file to inspect.']
+    ],
+    optionHelp: [
+      ['--json', 'Print the element inventory as JSON.'],
+      ['-h, --help', 'Show this command help.']
+    ],
+    examples: [
+      'mdread index README.md',
+      'mdread index README.md --json'
+    ]
+  },
+  anchors: {
+    usage: 'mdread anchors <file> [--json]',
+    description: 'Check heading slugs and same-file #anchor links.',
+    options: new Set(['help', 'json']),
+    arguments: [
+      ['<file>', 'Markdown file to inspect.']
+    ],
+    optionHelp: [
+      ['--json', 'Print anchor diagnostics as JSON.'],
+      ['-h, --help', 'Show this command help.']
+    ],
+    examples: [
+      'mdread anchors README.md',
+      'mdread anchors README.md --json'
+    ]
+  },
+  chunks: {
+    usage: 'mdread chunks <file> [--target-lines 120] [--include-content] [--json]',
+    description: 'Produce section-aware reading chunks.',
+    options: new Set(['help', 'json', 'targetLines', 'includeContent']),
+    arguments: [
+      ['<file>', 'Markdown file to inspect.']
+    ],
+    optionHelp: [
+      ['--target-lines N', 'Aim for chunks of about N source lines.'],
+      ['--include-content', 'Include Markdown source text in each chunk.'],
+      ['--json', 'Print chunks as JSON.'],
+      ['-h, --help', 'Show this command help.']
+    ],
+    examples: [
+      'mdread chunks README.md',
+      'mdread chunks README.md --target-lines 80',
+      'mdread chunks README.md --include-content --json'
+    ]
+  }
+}
 
-Commands:
-  outline   List headings with section line ranges.
-  section   Extract a section by heading text or slug.
-  index     Inventory Markdown elements with line ranges.
-  anchors   Check heading slugs and same-file #anchor links.
-  chunks    Produce section-aware reading chunks.
-`
+const COMMAND_NAMES = Object.keys(COMMANDS)
+const USAGE = formatGlobalHelp()
+
+const OPTION_FLAGS = {
+  help: '--help',
+  json: '--json',
+  includeContent: '--include-content',
+  maxDepth: '--max-depth',
+  targetLines: '--target-lines',
+  heading: '--heading',
+  nth: '--nth'
+}
 
 class CliError extends Error {
-  constructor(message, details = undefined) {
+  constructor(message, {code = 'CLI_ERROR', command = undefined, usage = undefined, hint = undefined, details = undefined, cause = undefined} = {}) {
     super(message)
     this.name = 'CliError'
+    this.code = code
+    this.command = command
+    this.usage = usage
+    this.hint = hint
     this.details = details
+    this.cause = cause
   }
 }
 
 function parseArgs(argv) {
-  const args = [...argv]
-  const command = args.shift()
+  let command
   const positionals = []
   const options = {json: false, includeContent: false}
+  const seenOptions = new Set()
 
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i]
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]
     if (arg === '--json') {
       options.json = true
+      seenOptions.add('json')
     } else if (arg === '--include-content') {
       options.includeContent = true
+      seenOptions.add('includeContent')
     } else if (arg === '--max-depth') {
-      options.maxDepth = parsePositiveInt(args[++i], '--max-depth')
+      options.maxDepth = parsePositiveInt(argv[++i], '--max-depth')
+      seenOptions.add('maxDepth')
     } else if (arg === '--target-lines') {
-      options.targetLines = parsePositiveInt(args[++i], '--target-lines')
+      options.targetLines = parsePositiveInt(argv[++i], '--target-lines')
+      seenOptions.add('targetLines')
     } else if (arg === '--heading') {
-      options.heading = requireValue(args[++i], '--heading')
+      options.heading = requireValue(argv[++i], '--heading')
+      seenOptions.add('heading')
     } else if (arg === '--nth') {
-      options.nth = parsePositiveInt(args[++i], '--nth')
+      options.nth = parsePositiveInt(argv[++i], '--nth')
+      seenOptions.add('nth')
     } else if (arg === '--help' || arg === '-h') {
       options.help = true
+      seenOptions.add('help')
     } else if (arg.startsWith('--')) {
-      throw new CliError(`Unknown option: ${arg}`)
+      throw new CliError(`Unknown option: ${arg}`, {code: 'UNKNOWN_OPTION', usage: USAGE})
+    } else if (!command) {
+      command = arg
     } else {
       positionals.push(arg)
     }
   }
 
-  return {command, file: positionals[0], extra: positionals.slice(1), options}
+  return {command, file: positionals[0], extra: positionals.slice(1), options, seenOptions}
 }
 
 function requireValue(value, flag) {
-  if (!value || value.startsWith('--')) throw new CliError(`${flag} requires a value`)
+  if (!value || value.startsWith('--')) {
+    throw new CliError(`${flag} requires a value`, {code: 'MISSING_OPTION_VALUE', usage: USAGE})
+  }
   return value
 }
 
@@ -79,9 +184,129 @@ function parsePositiveInt(value, flag) {
   const raw = requireValue(value, flag)
   const parsed = Number.parseInt(raw, 10)
   if (!Number.isInteger(parsed) || parsed < 1 || String(parsed) !== raw) {
-    throw new CliError(`${flag} must be a positive integer`)
+    throw new CliError(`${flag} must be a positive integer`, {code: 'INVALID_OPTION_VALUE', usage: USAGE})
   }
   return parsed
+}
+
+function validateArgs(parsed) {
+  const {command, file, extra, options, seenOptions} = parsed
+  if (!command) {
+    throw new CliError('Missing command.', {
+      code: 'MISSING_COMMAND',
+      usage: USAGE,
+      hint: `Choose one of: ${COMMAND_NAMES.join(', ')}.`
+    })
+  }
+
+  const spec = COMMANDS[command]
+  if (!spec) {
+    throw new CliError(`Unknown command: ${command}`, {
+      code: 'UNKNOWN_COMMAND',
+      usage: USAGE,
+      hint: `Choose one of: ${COMMAND_NAMES.join(', ')}.`
+    })
+  }
+
+  for (const option of seenOptions) {
+    if (!spec.options.has(option)) {
+      throw new CliError(`${OPTION_FLAGS[option]} is not valid for the ${command} command.`, {
+        code: 'INVALID_OPTION_FOR_COMMAND',
+        command,
+        usage: spec.usage,
+        hint: `Run "mdread ${command} --help" for command-specific usage.`
+      })
+    }
+  }
+
+  if (extra.length) {
+    throw new CliError(`Unexpected extra argument: ${extra[0]}`, {
+      code: 'EXTRA_ARGUMENT',
+      command,
+      usage: spec.usage,
+      hint: 'Quote file paths or heading names that contain spaces.'
+    })
+  }
+
+  if (!file) {
+    throw new CliError(`Missing <file> argument for ${command}.`, {
+      code: 'MISSING_FILE',
+      command,
+      usage: spec.usage,
+      hint: `Example: ${spec.examples[0]}`
+    })
+  }
+
+  if (command === 'section' && !options.heading) {
+    throw new CliError('Missing required option: --heading <text-or-slug>.', {
+      code: 'MISSING_REQUIRED_OPTION',
+      command,
+      usage: spec.usage,
+      hint: `Example: ${spec.examples[0]}`
+    })
+  }
+}
+
+function printHelp(command = undefined) {
+  if (!command) {
+    console.log(formatGlobalHelp())
+    return
+  }
+  const spec = COMMANDS[command]
+  if (!spec) {
+    throw new CliError(`Unknown command: ${command}`, {
+      code: 'UNKNOWN_COMMAND',
+      usage: USAGE,
+      hint: `Choose one of: ${COMMAND_NAMES.join(', ')}.`
+    })
+  }
+  console.log(formatCommandHelp(command, spec))
+}
+
+function formatGlobalHelp() {
+  return [
+    'mdread - Markdown structure inspection',
+    '',
+    'Usage:',
+    '  mdread <command> <file> [options]',
+    '  mdread --help',
+    '  mdread <command> --help',
+    '',
+    'Commands:',
+    formatRows(COMMAND_NAMES.map(command => [command, COMMANDS[command].description])),
+    '',
+    'Global options:',
+    formatRows([
+      ['-h, --help', 'Show help.'],
+      ['--json', 'Print JSON output for command results and error reports.']
+    ]),
+    '',
+    'Examples:',
+    ...COMMAND_NAMES.map(command => `  ${COMMANDS[command].examples[0]}`)
+  ].join('\n')
+}
+
+function formatCommandHelp(command, spec) {
+  return [
+    `${command} - ${spec.description}`,
+    '',
+    'Usage:',
+    `  ${spec.usage}`,
+    '',
+    'Arguments:',
+    formatRows(spec.arguments),
+    '',
+    'Options:',
+    formatRows(spec.optionHelp),
+    '',
+    'Examples:',
+    ...spec.examples.map(example => `  ${example}`)
+  ].join('\n')
+}
+
+function formatRows(rows) {
+  const width = Math.max(...rows.map(([label]) => label.length))
+  return rows.map(([label, description]) => `  ${label.padEnd(width)}  ${description}`).join('\n')
 }
 
 async function loadDeps() {
@@ -97,19 +322,52 @@ async function loadDeps() {
     ;({default: GithubSlugger} = await import('github-slugger'))
   } catch (error) {
     if (error?.code === 'ERR_MODULE_NOT_FOUND' || String(error?.message ?? '').includes('Cannot find package')) {
-      throw new CliError(`Missing npm dependencies. Run: cd ${SKILL_DIR} && npm install`, {cause: error.message})
+      throw new CliError('Missing npm dependencies.', {
+        code: 'MISSING_DEPENDENCY',
+        hint: `Run: cd ${SKILL_DIR} && npm install`,
+        details: {cause: error.message}
+      })
     }
     throw error
   }
 }
 
-function readMarkdown(filePath) {
-  if (!filePath) throw new CliError('Missing <file> argument')
+function readMarkdown(filePath, command) {
+  if (!filePath) {
+    const spec = COMMANDS[command]
+    throw new CliError(`Missing <file> argument for ${command}.`, {
+      code: 'MISSING_FILE',
+      command,
+      usage: spec?.usage,
+      hint: spec ? `Example: ${spec.examples[0]}` : undefined
+    })
+  }
   const resolved = path.resolve(filePath)
-  if (!fs.existsSync(resolved)) throw new CliError(`File not found: ${resolved}`)
+  if (!fs.existsSync(resolved)) {
+    throw new CliError(`File not found: ${resolved}`, {
+      code: 'FILE_NOT_FOUND',
+      command,
+      details: {path: resolved, cwd: process.cwd()}
+    })
+  }
   const stat = fs.statSync(resolved)
-  if (!stat.isFile()) throw new CliError(`Not a file: ${resolved}`)
-  const text = fs.readFileSync(resolved, 'utf8')
+  if (!stat.isFile()) {
+    throw new CliError(`Not a file: ${resolved}`, {
+      code: 'NOT_A_FILE',
+      command,
+      details: {path: resolved}
+    })
+  }
+  let text
+  try {
+    text = fs.readFileSync(resolved, 'utf8')
+  } catch (error) {
+    throw new CliError(`Could not read file: ${resolved}`, {
+      code: 'READ_FILE_FAILED',
+      command,
+      details: {path: resolved, cause: error.message}
+    })
+  }
   const tree = unified()
     .use(remarkParse)
     .use(remarkFrontmatter, ['yaml', 'toml'])
@@ -203,7 +461,14 @@ function outline(data, options) {
 }
 
 function section(data, options) {
-  if (!options.heading) throw new CliError('section requires --heading <text-or-slug>')
+  if (!options.heading) {
+    throw new CliError('Missing required option: --heading <text-or-slug>.', {
+      code: 'MISSING_REQUIRED_OPTION',
+      command: 'section',
+      usage: COMMANDS.section.usage,
+      hint: `Example: ${COMMANDS.section.examples[0]}`
+    })
+  }
   const headings = getHeadings(data.tree, data.totalLines)
   const query = normalizeComparable(stripHash(options.heading))
   const matches = headings.filter(heading => {
@@ -213,15 +478,29 @@ function section(data, options) {
   })
 
   if (!matches.length) {
-    throw new CliError(`No heading matched: ${options.heading}`, {candidates: headings.map(candidateSummary)})
+    throw new CliError(`No heading matched: ${options.heading}`, {
+      code: 'NO_HEADING_MATCH',
+      command: 'section',
+      hint: 'Use "mdread outline <file>" to list available headings.',
+      details: {candidates: headings.map(candidateSummary)}
+    })
   }
   if (matches.length > 1 && !options.nth) {
-    throw new CliError(`Multiple headings matched: ${options.heading}. Pass --nth N.`, {candidates: matches.map(candidateSummary)})
+    throw new CliError(`Multiple headings matched: ${options.heading}. Pass --nth N.`, {
+      code: 'AMBIGUOUS_HEADING',
+      command: 'section',
+      usage: COMMANDS.section.usage,
+      details: {candidates: matches.map(candidateSummary)}
+    })
   }
 
   const nth = options.nth ?? 1
   if (nth > matches.length) {
-    throw new CliError(`--nth ${nth} exceeds ${matches.length} matches`, {candidates: matches.map(candidateSummary)})
+    throw new CliError(`--nth ${nth} exceeds ${matches.length} matches`, {
+      code: 'NTH_OUT_OF_RANGE',
+      command: 'section',
+      details: {candidates: matches.map(candidateSummary)}
+    })
   }
 
   const match = matches[nth - 1]
@@ -473,35 +752,67 @@ function printJson(value) {
   console.log(JSON.stringify(value, null, 2))
 }
 
+function printError(error, parsed, wantsJson) {
+  const message = error?.message ?? String(error)
+  const code = error?.code ?? 'UNEXPECTED_ERROR'
+  const command = error?.command ?? parsed?.command ?? null
+  const usage = error?.usage ?? (command && COMMANDS[command] ? COMMANDS[command].usage : undefined)
+  const hint = error?.hint
+  const details = error?.details ?? null
+
+  if (wantsJson) {
+    return printJson({
+      error: message,
+      code,
+      command,
+      usage: usage ?? null,
+      hint: hint ?? null,
+      details
+    })
+  }
+
+  console.error(`mdread: ${message}`)
+  if (usage) {
+    console.error('')
+    printUsageToStderr(usage)
+  }
+  if (hint) console.error(`Hint: ${hint}`)
+  if (details?.candidates?.length) {
+    console.error('')
+    console.error('Candidates:')
+    for (const candidate of details.candidates) {
+      console.error(`  ${candidate.index}. H${candidate.depth} ${candidate.text} [${candidate.startLine}-${candidate.endLine}] #${candidate.slug}`)
+    }
+  }
+}
+
+function printUsageToStderr(usage) {
+  if (usage.includes('\n')) {
+    console.error(usage.trimEnd())
+  } else {
+    console.error(`Usage: ${usage}`)
+  }
+}
+
 async function main() {
   let parsed
   try {
     parsed = parseArgs(process.argv.slice(2))
-    if (!parsed.command || parsed.options.help) {
-      console.log(USAGE.trimEnd())
-      process.exit(parsed.options.help ? 0 : 1)
+    if (parsed.options.help) {
+      printHelp(parsed.command)
+      process.exit(0)
     }
-    if (parsed.extra.length) throw new CliError(`Unexpected extra argument: ${parsed.extra[0]}`)
+    validateArgs(parsed)
     await loadDeps()
-    const data = readMarkdown(parsed.file)
+    const data = readMarkdown(parsed.file, parsed.command)
     if (parsed.command === 'outline') outline(data, parsed.options)
     else if (parsed.command === 'section') section(data, parsed.options)
     else if (parsed.command === 'index') index(data, parsed.options)
     else if (parsed.command === 'anchors') anchors(data, parsed.options)
     else if (parsed.command === 'chunks') chunks(data, parsed.options)
-    else throw new CliError(`Unknown command: ${parsed.command}`)
   } catch (error) {
     const wantsJson = parsed?.options?.json ?? process.argv.includes('--json')
-    if (wantsJson) {
-      printJson({error: error.message, details: error.details ?? null})
-    } else {
-      console.error(`mdread: ${error.message}`)
-      if (error.details?.candidates) {
-        for (const candidate of error.details.candidates) {
-          console.error(`- ${candidate.text} [${candidate.startLine}-${candidate.endLine}] #${candidate.slug}`)
-        }
-      }
-    }
+    printError(error, parsed, wantsJson)
     process.exit(1)
   }
 }
