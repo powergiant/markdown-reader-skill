@@ -1,0 +1,30 @@
+{
+  "name": "@agent-skills/markdown-reader",
+  "version": "0.1.0",
+  "description": "Line-aware Markdown inspection CLI for Agent/Codex skills.",
+  "type": "module",
+  "bin": {
+    "mdread": "./scripts/mdread.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "agent-skill",
+    "codex",
+    "markdown",
+    "remark",
+    "mdast"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "github-slugger": "^2.0.0",
+    "mdast-util-to-string": "^4.0.0",
+    "remark-frontmatter": "^5.0.0",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "remark-parse": "^11.0.0",
+    "unified": "^11.0.5",
+    "unist-util-visit": "^5.0.0"
+  }
+}

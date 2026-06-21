@@ -1,0 +1,4 @@
+interface:
+  display_name: "Markdown Reader"
+  short_description: "Inspect Markdown structure with line ranges"
+  default_prompt: "Use $markdown-reader to inspect this Markdown file before editing it."
