@@ -5,15 +5,16 @@ description: Inspect Markdown structure before reading or editing. Use for Markd
 
 # Markdown Reader
 
-Use this skill when a task requires substantial reading, auditing, or editing of Markdown files. Prefer Markdown-aware structure commands before raw text slicing so edits stay scoped to the correct section.
+Use this skill when a task requires substantial reading, auditing, or editing of Markdown files. Prefer Markdown-aware structure commands whenever headings, sections, anchors, links, tasks, tables, code blocks, math blocks, or line ranges matter.
 
 ## Core Workflow
 
-1. Locate candidate files with `rg --files -g '*.md'` or repo-specific context.
-2. Run `mdread outline <file>` for heading structure, or `mdread index <file>` when links, tasks, tables, code blocks, or frontmatter matter.
-3. Read the smallest relevant section with `mdread section <file> --heading <text-or-slug>` before editing.
-4. After changing headings or links, run `mdread anchors <file>`.
-5. For long documents, use `mdread chunks <file> --target-lines 120` to choose bounded reading ranges.
+1. Locate candidate files from repo context or with `rg --files -g '*.md'`. Use `rg -n` for cross-file keyword searches when the relevant file or section is unknown.
+2. Switch to `mdread` once a Markdown file is in scope: run `mdread outline <file>` for heading structure, or `mdread index <file>` when links, tasks, tables, code blocks, math blocks, or frontmatter matter.
+3. If `rg -n` found a match line, use `mdread outline <file>` or `mdread chunks <file>` to understand the containing Markdown section before editing.
+4. Read the smallest relevant section with `mdread section <file> --heading <text-or-slug>` before editing.
+5. After changing headings or links, run `mdread anchors <file>`.
+6. For long documents, use `mdread chunks <file> --target-lines 120` to choose bounded reading ranges.
 
 The bundled CLI lives in `scripts/mdread.mjs` inside this skill. If `mdread` is not on `PATH`, run it as:
 
@@ -41,12 +42,12 @@ mdread chunks <file> [--target-lines 120] [--include-content] [--json]
 
 Use `--json` when feeding output into another command or when exact fields matter. Human-readable output is optimized for quick orientation.
 
-## Tool Selection
+## Tool Interaction
 
-- Use `mdread` for Markdown structure, source line ranges, section extraction, anchor checks, and chunking.
-- Use `rg` for fast raw text search, especially for keywords, stale names, or repeated phrases.
+- Use `mdread` as the Markdown parser for selected files. Prefer it over regex or raw line slicing for heading boundaries, section ranges, anchors, links, tables, tasks, fenced code, and math.
+- Use `rg --files` and `rg -n` when you need file discovery or fast text search across many files. After `rg` identifies a file or line, you can use `mdread` to interpret the Markdown structure around it.
+- Use `sed`, `nl`, or raw file reads only for small arbitrary line windows, exact-text confirmation, or non-Markdown context. Do not use them to infer Markdown heading ranges, anchors, or whether a fake heading is inside code/math.
 - Use `mdq` only if it is installed and an ad hoc Markdown element query is faster than a `mdread` command.
-- Use `glow` only for human terminal preview.
 - Use `markdownlint-cli2` for linting and structural hygiene checks; do not run auto-fixing tools unless explicitly asked.
 - Use `pandoc` for conversion or unusual dialect fallback, not as the first line-range parser.
 
