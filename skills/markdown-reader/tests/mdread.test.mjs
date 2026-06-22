@@ -83,6 +83,16 @@ test('anchors report duplicate base slugs and unresolved same-file links', () =>
   assert.equal(result.unresolved[0].target, 'missing')
 })
 
+test('anchors resolve reference-style links and html anchors', () => {
+  const result = runJson(['anchors', fixture('reference-html-anchors.md')]).anchors
+  assert.deepEqual(result.anchorLinks.map(link => link.target), ['title', 'does-not-exist', 'manual', 'legacy'])
+  assert.deepEqual(result.htmlAnchors.map(anchor => anchor.target), ['manual', 'legacy'])
+  assert.equal(result.unresolved.length, 1)
+  assert.equal(result.unresolved[0].target, 'does-not-exist')
+  assert.equal(result.unresolved[0].identifier, 'missing')
+  assert.equal(result.unresolved[0].definition.url, '#does-not-exist')
+})
+
 test('chunks work for files with no headings', () => {
   const result = runJson(['chunks', fixture('no-headings.md'), '--target-lines', '2'])
   assert.ok(result.chunks.length >= 2)

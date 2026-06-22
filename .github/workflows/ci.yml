@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node:
+          - 18
+          - 20
+          - 22
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: skills/markdown-reader/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: skills/markdown-reader
+
+      - name: Run tests
+        run: npm test
+        working-directory: skills/markdown-reader
+
+      - name: Validate skill metadata
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs')
+          const path = 'skills/markdown-reader/SKILL.md'
+          const text = fs.readFileSync(path, 'utf8')
+          const match = /^---\n([\s\S]*?)\n---\n/.exec(text)
+          if (!match) throw new Error(`${path} is missing YAML frontmatter`)
+          const fields = Object.fromEntries(match[1].split('\n').map(line => {
+            const index = line.indexOf(':')
+            if (index === -1) return [line, '']
+            return [line.slice(0, index).trim(), line.slice(index + 1).trim()]
+          }))
+          if (fields.name !== 'markdown-reader') throw new Error('SKILL.md name must be markdown-reader')
+          if (!fields.description) throw new Error('SKILL.md description is required')
+          NODE
+
+      - name: Check npm package contents
+        run: npm pack --dry-run --json
+        working-directory: skills/markdown-reader

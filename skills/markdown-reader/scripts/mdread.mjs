@@ -446,6 +446,10 @@ function normalizeComparable(value) {
   return value.trim().toLowerCase()
 }
 
+function normalizeIdentifier(value) {
+  return String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
 function outline(data, options) {
   let headings = getHeadings(data.tree, data.totalLines)
   if (options.maxDepth) headings = headings.filter(heading => heading.depth <= options.maxDepth)
@@ -562,21 +566,38 @@ function index(data, options) {
 
 function anchors(data, options) {
   const headings = getHeadings(data.tree, data.totalLines)
+  const htmlAnchors = getHtmlAnchors(data.tree)
   const uniqueSlugs = new Set(headings.map(heading => heading.slug))
+  const validAnchors = new Set([...uniqueSlugs, ...htmlAnchors.map(anchor => anchor.target)])
   const duplicateHeadings = duplicatesBy(headings, heading => normalizeComparable(heading.text))
   const duplicateBaseSlugs = duplicatesBy(headings, heading => heading.baseSlug)
+  const definitions = getDefinitions(data.tree)
   const anchorLinks = []
   const unresolved = []
 
-  visit(data.tree, 'link', node => {
-    if (!node.url || !node.url.startsWith('#')) return
-    const target = decodeAnchor(stripHash(node.url))
-    const link = {target, text: toString(node), ...positionOf(node)}
+  const addAnchorLink = (url, node, extra = {}) => {
+    if (!url || !url.startsWith('#')) return
+    const target = decodeAnchor(stripHash(url))
+    const link = {target, text: toString(node), ...extra, ...positionOf(node)}
     anchorLinks.push(link)
-    if (!uniqueSlugs.has(target)) unresolved.push(link)
+    if (!validAnchors.has(target)) unresolved.push(link)
+  }
+
+  visit(data.tree, node => {
+    if (node.type === 'link') {
+      addAnchorLink(node.url, node)
+    } else if (node.type === 'linkReference') {
+      const definition = definitions.get(normalizeIdentifier(node.identifier))
+      if (!definition) return
+      addAnchorLink(definition.url, node, {
+        referenceType: node.referenceType,
+        identifier: node.identifier,
+        definition
+      })
+    }
   })
 
-  const result = {headings, duplicateHeadings, duplicateBaseSlugs, anchorLinks, unresolved}
+  const result = {headings, htmlAnchors, duplicateHeadings, duplicateBaseSlugs, anchorLinks, unresolved}
   if (options.json) return printJson({command: 'anchors', file: data.file, anchors: result})
   if (!headings.length) console.log('No headings found.')
   if (duplicateHeadings.length) {
@@ -594,6 +615,62 @@ function anchors(data, options) {
   if (!duplicateHeadings.length && !duplicateBaseSlugs.length && !unresolved.length) {
     console.log('Anchors OK.')
   }
+}
+
+function getDefinitions(tree) {
+  const definitions = new Map()
+  visit(tree, 'definition', node => {
+    const key = normalizeIdentifier(node.identifier)
+    if (!definitions.has(key)) {
+      definitions.set(key, {
+        identifier: node.identifier,
+        url: node.url,
+        title: node.title ?? null,
+        ...positionOf(node)
+      })
+    }
+  })
+  return definitions
+}
+
+function getHtmlAnchors(tree) {
+  const anchors = []
+  visit(tree, 'html', node => {
+    for (const target of extractHtmlAnchorTargets(node.value ?? '')) {
+      anchors.push({target, ...positionOf(node)})
+    }
+  })
+  return anchors
+}
+
+function extractHtmlAnchorTargets(value) {
+  const targets = []
+  const pattern = /\s(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi
+  for (const match of value.matchAll(pattern)) {
+    const raw = match[1] ?? match[2] ?? match[3] ?? ''
+    const decoded = decodeHtmlAttribute(raw)
+    if (decoded) targets.push(decoded)
+  }
+  return targets
+}
+
+function decodeHtmlAttribute(value) {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|lt|gt);/gi, (match, entity) => {
+    const normalized = entity.toLowerCase()
+    if (normalized === 'amp') return '&'
+    if (normalized === 'quot') return '"'
+    if (normalized === 'apos') return "'"
+    if (normalized === 'lt') return '<'
+    if (normalized === 'gt') return '>'
+    if (normalized.startsWith('#x')) return decodeCodePoint(Number.parseInt(normalized.slice(2), 16), match)
+    if (normalized.startsWith('#')) return decodeCodePoint(Number.parseInt(normalized.slice(1), 10), match)
+    return match
+  })
+}
+
+function decodeCodePoint(value, fallback) {
+  if (!Number.isInteger(value) || value < 0 || value > 0x10ffff) return fallback
+  return String.fromCodePoint(value)
 }
 
 function chunks(data, options) {
