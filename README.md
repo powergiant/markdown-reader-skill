@@ -4,6 +4,14 @@ A publishable Agent/Codex skill for line-aware Markdown inspection. It bundles `
 
 The skill is designed for agents that need to edit Markdown safely: inspect structure first, read the smallest relevant section, edit narrowly, then verify anchors and document shape.
 
+## Motivation
+
+Markdown looks easy to edit because it is plain text, but safe edits usually depend on structure that plain text tools do not understand. A change near the top of a document shifts every later line number, so a line window captured with `sed` or `nl` can become stale after one revision. A search result from `rg` can find the right words, but it does not say where the containing section starts or ends. If an agent edits by remembered line numbers or regex-only heading matches, it can accidentally change the wrong section after nearby content moves.
+
+Markdown also has syntax that deliberately contains Markdown-looking text. A fenced code block, math block, HTML snippet, or example can include `# Heading` without creating a real heading. Duplicate headings can generate different anchors from the visible text. Renaming or moving a heading can break same-file links even when the visible prose still reads correctly. These are structural questions, not just text-search questions.
+
+Standard tools are still valuable: `rg` is the right way to find candidate files and phrases quickly, and `sed`, `nl`, or raw reads are fine for small confirmation windows. `mdread` covers the part those tools cannot: parsing Markdown into headings, section ranges, generated anchors, links, tasks, tables, code blocks, math blocks, frontmatter, and section-aware chunks. The goal is to make edits against the current document structure instead of against stale line numbers or fragile regex assumptions.
+
 ## Install for development
 
 ```sh
