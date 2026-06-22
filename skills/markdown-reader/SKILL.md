@@ -7,14 +7,16 @@ description: Inspect Markdown structure before reading or editing. Use for Markd
 
 Use this skill when a task requires substantial reading, auditing, or editing of Markdown files. Prefer Markdown-aware structure commands whenever headings, sections, anchors, links, tasks, tables, code blocks, math blocks, or line ranges matter.
 
-## Core Workflow
+## Tool Uses
 
-1. Locate candidate files from repo context or with `rg --files -g '*.md'`. Use `rg -n` for cross-file keyword searches when the relevant file or section is unknown.
-2. Switch to `mdread` once a Markdown file is in scope: run `mdread outline <file>` for heading structure, or `mdread index <file>` when links, tasks, tables, code blocks, math blocks, or frontmatter matter.
-3. If `rg -n` found a match line, use `mdread outline <file>` or `mdread chunks <file>` to understand the containing Markdown section before editing.
-4. Read the smallest relevant section with `mdread section <file> --heading <text-or-slug>` before editing.
-5. After changing headings or links, run `mdread anchors <file>`.
-6. For long documents, use `mdread chunks <file> --target-lines 120` to choose bounded reading ranges.
+- Use `rg --files -g '*.md'` to list Markdown files when the relevant file is unknown.
+- Use `rg -n '<pattern>' -g '*.md'` to find keyword occurrences across Markdown files.
+- Use `mdread outline <file>` to inspect heading hierarchy and section line ranges.
+- Use `mdread section <file> --heading <text-or-slug>` to extract one section by heading text, slug, or anchor.
+- Use `mdread index <file>` to inventory links, tasks, tables, code blocks, math blocks, and frontmatter.
+- Use `mdread anchors <file>` to check duplicate heading slugs and unresolved same-file anchor links.
+- Use `mdread chunks <file> --target-lines 120` to split long Markdown into section-aware ranges.
+- Use `sed`, `nl`, or raw file reads for small arbitrary line windows, exact-text confirmation, or non-Markdown context.
 
 The bundled CLI lives in `scripts/mdread.mjs` inside this skill. If `mdread` is not on `PATH`, run it as:
 
@@ -45,7 +47,7 @@ Use `--json` when feeding output into another command or when exact fields matte
 ## Tool Interaction
 
 - Use `mdread` as the Markdown parser for selected files. Prefer it over regex or raw line slicing for heading boundaries, section ranges, anchors, links, tables, tasks, fenced code, and math.
-- Use `rg --files` and `rg -n` when you need file discovery or fast text search across many files. After `rg` identifies a file or line, you can use `mdread` to interpret the Markdown structure around it.
+- Use `rg --files` and `rg -n` for file discovery or fast text search across many files. Use `mdread` for Markdown structure around a selected file or line.
 - Use `sed`, `nl`, or raw file reads only for small arbitrary line windows, exact-text confirmation, or non-Markdown context. Do not use them to infer Markdown heading ranges, anchors, or whether a fake heading is inside code/math.
 - Use `mdq` only if it is installed and an ad hoc Markdown element query is faster than a `mdread` command.
 - Use `markdownlint-cli2` for linting and structural hygiene checks; do not run auto-fixing tools unless explicitly asked.
